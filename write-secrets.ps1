@@ -23,6 +23,12 @@
     once, and Garnet's whole config written with it. Restart VyaptekGarnet afterwards (the installer
     re-registers the service right after this script).
 
+  - hms.license.server-url: with -LicenseServerUrl, the license server this build was made for (hms.iss
+    LicenseServerUrl). The box checks in there, and "Set up ABDM" on the License page enrolls there.
+    Written on every run, so the box always points where the installer that last ran points: a staging
+    build at the staging server, a production build at production (backend
+    optimization/28_PROD_DEPLOYMENT.md C6). Without it the backend's default, production, applies.
+
   Only SYSTEM (the service account) and Administrators can read the folder.
 
   Also run by hand on an already-installed box: see plan 24 §10 in the backend repo.
@@ -33,7 +39,8 @@ param(
   [string]$AdminEmailFile,
   [string]$PgBin,
   [switch]$NewDatabase,
-  [string]$GarnetConf
+  [string]$GarnetConf,
+  [string]$LicenseServerUrl
 )
 $ErrorActionPreference = 'Stop'
 $file = Join-Path $ConfigDir 'application.properties'
@@ -191,6 +198,12 @@ if ($GarnetConf) {
   # other users.
   icacls $GarnetConf /inheritance:r /grant:r '*S-1-5-18:F' '*S-1-5-32-544:F' '*S-1-5-20:R' | Out-Null
   if ($LASTEXITCODE -ne 0) { throw "icacls failed on $GarnetConf" }
+}
+
+if ($LicenseServerUrl) {
+  $url = $LicenseServerUrl.TrimEnd('/')
+  if ($url -notmatch '^https://[A-Za-z0-9.-]+$') { throw "The license server address must be https://<host> ($LicenseServerUrl)." }
+  $lines = Set-Prop $lines 'hms.license.server-url' $url
 }
 
 Set-Content -Path $file -Encoding ASCII -Value $lines

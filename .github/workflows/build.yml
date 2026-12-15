@@ -16,6 +16,16 @@ on:
       frontend_ref:
         description: "hms_webapp tag to build (a release tag, never a branch)"
         required: true
+      environment:
+        # staging: for Vyaptek's test boxes only. Compiled against api-staging.vyaptek.com (license check-ins
+        # and ABDM setup), named "(STAGING)" and HMSSetup-v<version>-staging.exe, and kept as a run artifact,
+        # never put on the release a hospital downloads from (backend optimization/28_PROD_DEPLOYMENT.md C6).
+        description: "Server the installed boxes talk to"
+        type: choice
+        options:
+          - production
+          - staging
+        default: production
 
 # An installer is built from release tags of the backend and the frontend, never from whatever `main`
 # is (backend plan 24, I1): the audited build must be the shipped build. A pushed installer tag vX.Y.Z
@@ -327,9 +337,17 @@ jobs:
             throw "backup-master-key.txt has no age1... key (backend scripts/new-backup-master-key.sh)"
           }
 
+          # A tag push is always production; only a manual run can choose staging.
+          $serverArgs = @()
+          if ("${{ inputs.environment }}" -eq "staging") {
+            $serverArgs = @('/DAbdmRelayUrl=https://api-staging.vyaptek.com')
+            Write-Host "STAGING build: boxes will talk to api-staging.vyaptek.com"
+          }
+
           # Run the compiler using the discovered path
           & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" `
             /DAppVersion="$appVersion" `
+            @serverArgs `
             /DDotNetVersion="$env:DOTNET_VERSION" `
             /DPostgresVersion="$pgVersion" `
             /DAppReleaseDate="${{ steps.ver.outputs.RELEASE_DATE }}" `
@@ -340,15 +358,26 @@ jobs:
       - name: Hash the installer
         id: hash
         run: |
-          # hms.iss names the file HMSSetup-v<AppVersion>.exe; AppVersion is the tag without its "v".
-          $setup = "HMSSetup-v$("${{ steps.ver.outputs.VERSION }}".TrimStart('v')).exe"
+          # hms.iss names the file HMSSetup-v<AppVersion>.exe (-staging.exe for a staging build); AppVersion
+          # is the tag without its "v".
+          $suffix = if ("${{ inputs.environment }}" -eq "staging") { "-staging" } else { "" }
+          $setup = "HMSSetup-v$("${{ steps.ver.outputs.VERSION }}".TrimStart('v'))$suffix.exe"
           $h = (Get-FileHash "output\$setup" -Algorithm SHA256).Hash.ToLower()
           Add-Content -Path $env:GITHUB_OUTPUT -Value "SHA256=$h"
           Add-Content -Path $env:GITHUB_OUTPUT -Value "SETUP=$setup"
 
       # ── Publish to GitHub Releases ────────────────────────────────────────
 
+      # A staging installer stays a run artifact: the release page is where hospitals' installers come from.
+      - name: Keep the staging installer as a run artifact
+        if: inputs.environment == 'staging'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.hash.outputs.SETUP }}
+          path: output\${{ steps.hash.outputs.SETUP }}
+
       - name: Upload installer to release
+        if: inputs.environment != 'staging'
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ steps.ver.outputs.VERSION }}

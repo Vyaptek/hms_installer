@@ -17,6 +17,18 @@
 #ifndef LicenseServerUrl
   #define LicenseServerUrl AbdmRelayUrl
 #endif
+;
+; A build whose relay is not production's is a staging build, for Vyaptek's test boxes only (backend
+; optimization/28_PROD_DEPLOYMENT.md C6): CI's "staging" run compiles one with
+; /DAbdmRelayUrl=https://api-staging.vyaptek.com. Its name and its file say so, so that one is never
+; given to a hospital: its boxes check in with, and set ABDM up through, the staging server.
+#if AbdmRelayUrl == "https://api.vyaptek.com"
+  #define BuildSuffix ""
+  #define BuildLabel ""
+#else
+  #define BuildSuffix "-staging"
+  #define BuildLabel " (STAGING)"
+#endif
 ; This release's date (yyyy-MM-dd), set by CI (/DAppReleaseDate). A perpetual license covers releases up
 ; to its AMC end; blank on a local build, which skips that check.
 #ifndef AppReleaseDate
@@ -31,13 +43,13 @@
 [Setup]
 ArchitecturesInstallIn64BitMode=x64compatible
 AppId={{010389d7-9c59-4047-b368-0da2344ea258}}
-AppName=Vyaptek HMS
+AppName=Vyaptek HMS{#BuildLabel}
 AppVersion={#AppVersion}
 VersionInfoProductTextVersion={#AppVersion}
 AppPublisher=Vyaptek
 DefaultDirName={autopf}\Vyaptek\HMS
 OutputDir=userdocs:InnoSetupOutput
-OutputBaseFilename=HMSSetup-v{#AppVersion}
+OutputBaseFilename=HMSSetup-v{#AppVersion}{#BuildSuffix}
 PrivilegesRequired=admin
 MinVersion=10.0
 CloseApplications=yes
@@ -708,11 +720,12 @@ end;
 
 // write-secrets.ps1's arguments, for [Run] and for a retry alike. -NewDatabase when this run created the
 // database: the admin account is new, and the superuser password is changed again.
+// -LicenseServerUrl: this build's license server, so the box checks in where its installer points.
 function WriteSecretsParams(Param: String): String;
 begin
   Result := '-NoProfile -ExecutionPolicy Bypass -File "' + ExpandConstant('{app}\write-secrets.ps1') +
     '" -ConfigDir "' + ExpandConstant('{app}\backend\config') + '" -PgBin "' + ExpandConstant('{app}\pgsql\bin') +
-    '" -GarnetConf "' + GarnetConf + '"';
+    '" -GarnetConf "' + GarnetConf + '" -LicenseServerUrl "{#LicenseServerUrl}"';
   if NeedsAdminPassword then
     Result := Result + ' -AdminPasswordFile "' + ExpandConstant('{tmp}\admin-password.txt') +
       '" -AdminEmailFile "' + ExpandConstant('{tmp}\admin-email.txt') + '" -NewDatabase';
